@@ -82,6 +82,11 @@ approval-blocked (proven live 9/27).
      before arguing a wide margin breaks the move history. Its windows
      overlap, so a tight `starts` span is one episode, not n independent
      draws.
+     `--moves K --start DAY` (e.g. `--moves 2 --start Sat` for the
+     Sunday+Monday run after a Saturday print) keeps only windows starting
+     on DAY, lists each with the start day's own change and the ratio, and
+     scales today's move by that ratio range when today is DAY; quote it
+     instead of listing past weekends' falls from the journal by hand.
      The pipeline's `fuelfreeze` step freezes every open KXAAAGASD/W/M and
      KXDIESELD/W strike's bid/ask plus RW / MOM / DRIFT P(print > strike)
      (k-print normal) into `$DATA/aaa/fuel-freeze.jsonl`, and its log lines

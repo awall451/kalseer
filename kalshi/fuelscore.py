@@ -54,6 +54,13 @@ reads the futures journal): each third's margin range, n, median and --need
 hits, then the windows that started at or above the latest print's margin,
 or the widest start if none did. Brief 11/24 left "the 41.5c margin gap
 ... say the fall accelerates" to judgment against a 0-of-56 move count.
+
+--start DAY (Mon..Sun, with --moves) keeps only windows whose first print
+falls on DAY, lists each (newest first) with the start day's own one-print
+change and the window's ratio to it, and scales today's change by the
+ratio range when today is DAY. Brief 11/28: "the Sunday+Monday gas fall
+after each Saturday ... 0 of 9 reached the -3.05c needed" and "Sunday+
+Monday has run 1.4-2.0x the Saturday move", both counted by hand.
 """
 
 import json
@@ -166,15 +173,17 @@ def _bar(prices: dict, day: str, window: int) -> str | None:
             f"bar {bar * CENT:.2f}c -> {verdict}")
 
 
-def moves(prices: dict, k: int,
-          since: str | None = None) -> list[tuple[str, str, Decimal]]:
+def moves(prices: dict, k: int, since: str | None = None,
+          start: int | None = None) -> list[tuple[str, str, Decimal]]:
     """[(start, end, change)] for every k-day window with both ends
     printed, oldest first; with `since`, only windows starting on or after
-    it."""
+    it; with `start` (0 = Monday), only windows starting on that weekday."""
     out = []
     for day in sorted(prices):
         end = _back(day, -k)
-        if end in prices and (since is None or day >= since):
+        if (end in prices and (since is None or day >= since)
+                and (start is None
+                     or date.fromisoformat(day).weekday() == start)):
             out.append((day, end, prices[end] - prices[day]))
     return out
 
@@ -185,14 +194,15 @@ def _quantile(xs: list[Decimal], q: float) -> Decimal:
 
 
 def print_moves(grade: str, prices: dict, k: int, since: str | None,
-                need: Decimal | None):
-    got = moves(prices, k, since)
+                need: Decimal | None, start: int | None = None):
+    got = moves(prices, k, since, start)
+    on = f" from {DAYS[start]} prints" if start is not None else ""
     if not got:
-        print(f"# no {k}-print windows in {grade}"
+        print(f"# no {k}-print windows in {grade}{on}"
               + (f" since {since}" if since else ""))
         return
     ch = [c for _, _, c in got]
-    print(f"# {grade} {k}-print moves (windows starting {got[0][0]}.."
+    print(f"# {grade} {k}-print moves{on} (windows starting {got[0][0]}.."
           f"{got[-1][0]}): n={len(ch)}  "
           + "  ".join(f"{name} {_quantile(ch, q) * CENT:+.2f}c"
                       for name, q in (("min", 0), ("p10", 0.1),
@@ -207,6 +217,46 @@ def print_moves(grade: str, prices: dict, k: int, since: str | None,
         hit = _hits(ch, need)
         print(f"# need {need * CENT:+.2f}c: {hit} of {len(ch)} windows "
               f"reached it (smoothed {(hit + 0.5) / (len(ch) + 1):.2f})")
+    if start is not None:
+        print_start(prices, k, got, start)
+
+
+def print_start(prices: dict, k: int, got: list, start: int):
+    """Each window from a `start` weekday against the start day's own
+    change, and today's change scaled by the ratio range when today is
+    that weekday (brief 11/28: "Sunday+Monday has run 1.4-2.0x the
+    Saturday move", by hand)."""
+    cells, ratios = [], {"falls": [], "rises": []}
+    for a, _, c in reversed(got):
+        own = _changes(prices, a, 1)
+        r = c / own[0] if own and own[0] else None
+        if r is not None:
+            ratios["falls" if own[0] < 0 else "rises"].append(r)
+        cells.append((f"{a} {own[0] * CENT:+.2f}c" if own else f"{a} -")
+                     + f" -> {c * CENT:+.2f}c ("
+                     + ("-" if r is None else f"{r:.2f}x") + ")")
+    print(f"# each {DAYS[start]} (newest first; start-day change -> next "
+          f"{k} prints, ratio): " + "  ".join(cells))
+    # a ratio only means "kept going / slowed" against a start day that
+    # moved the same way as today; mixing signs gives a meaningless range
+    parts, spans = [], {}
+    for side, rs in ratios.items():
+        text = f"after {DAYS[start]} {side} n={len(rs)}"
+        if rs:
+            spans[side] = tuple(_quantile(rs, q) for q in (0, 0.5, 1))
+            text += (" min {:.2f}x median {:.2f}x max {:.2f}x"
+                     .format(*spans[side]))
+        parts.append(text)
+    text = "# ratio " + " | ".join(parts)
+    last = max(prices)
+    own = _changes(prices, last, 1)
+    side = own and own[0] and ("falls" if own[0] < 0 else "rises")
+    if side in spans and date.fromisoformat(last).weekday() == start:
+        m, (lo, mid, hi) = own[0] * CENT, spans[side]
+        text += (f"; today {last} ({DAYS[start]}) moved {m:+.2f}c -> next "
+                 f"{k} prints {m * lo:+.2f}c..{m * hi:+.2f}c (median "
+                 f"{m * mid:+.2f}c, from the {side})")
+    print(text)
 
 
 def start_margins(prices: dict, grade: str) -> dict[str, Decimal]:
@@ -289,7 +339,7 @@ def main(argv: list[str]):
     if not argv or argv[0] not in GRADES:
         sys.exit(__doc__)
     grade, window, days, ahead, opts = argv[0], 5, 10, 1, argv[1:]
-    k = since = need = None
+    k = since = need = start = None
     use_settled = "--settled" in opts
     by_margin = "--by-margin" in opts
     opts = [o for o in opts if o not in ("--settled", "--by-margin")]
@@ -301,7 +351,7 @@ def main(argv: list[str]):
                  f"(only {', '.join(SETTLED)})")
     while opts:
         if (opts[0] in ("--window", "--days", "--moves", "--since", "--need",
-                        "--ahead")
+                        "--ahead", "--start")
                 and len(opts) > 1):
             if opts[0] == "--window":
                 window = int(opts[1])
@@ -311,6 +361,11 @@ def main(argv: list[str]):
                 ahead = int(opts[1])
             elif opts[0] == "--moves":
                 k = int(opts[1])
+            elif opts[0] == "--start":
+                names = [d.lower() for d in DAYS]
+                if opts[1][:3].lower() not in names:
+                    sys.exit(f"--start: a weekday ({', '.join(DAYS)})")
+                start = names.index(opts[1][:3].lower())
             elif opts[0] == "--since":
                 since = date.fromisoformat(opts[1]).isoformat()
             else:
@@ -324,6 +379,8 @@ def main(argv: list[str]):
         sys.exit("--ahead: K must be at least 1")
     if ahead > 1 and k is not None:
         sys.exit("--ahead: not with --moves")
+    if start is not None and k is None:
+        sys.exit("--start: only with --moves K")
     rows = series(grade)
     note = None
     if use_settled:
@@ -344,7 +401,7 @@ def main(argv: list[str]):
     if k is not None:
         if note:
             print(note)
-        print_moves(grade, prices, k, since, need)
+        print_moves(grade, prices, k, since, need, start)
         if by_margin:
             print_by_margin(grade, prices, k, since, need)
         return
