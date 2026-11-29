@@ -40,8 +40,9 @@ def test_rows_score_the_forecast_made_k_prints_before(journal, capsys):
     rows = day_lines(capsys)
     # 10-13 4.3415 from 10-11: RW 4.3488, MOM 4.3552, DRIFT 4.3476
     assert ("2026-10-13  4.3415  RW 4.3488 -0.73  MOM 4.3552 -1.37  "
-            "DRIFT 4.3476 -0.61") in rows
-    assert not any("WKDAY" in l for l in rows)
+            "DRIFT 4.3476 -0.61  WKDAY -") in rows
+    # too few weekdays for WKDAY in this series (test_fuelscore_ahead_wkday)
+    assert all(l.endswith("WKDAY -") for l in rows)
 
 
 def test_summary_and_next_are_k_prints_ahead(journal, capsys):
@@ -53,7 +54,7 @@ def test_summary_and_next_are_k_prints_ahead(journal, capsys):
     # from 10-15 4.3532: change +0.11c, last-2 mean (+1.06 + 0.11) / 2
     assert nxt == ["# next 2026-10-17 (2 prints ahead of 2026-10-15): "
                    "RW 4.3532  MOM 4.3554  DRIFT 4.3649"]
-    assert not any(l.startswith("# log-only") for l in out)
+    assert not any("drift" in l for l in nxt)
 
 
 def test_a_missing_origin_print_is_unscored(journal, capsys):
@@ -64,7 +65,7 @@ def test_a_missing_origin_print_is_unscored(journal, capsys):
     # target, and only the origin's own changes feed the paths); 10-14
     # from 10-12 does not
     assert [l for l in rows if l.startswith("2026-10-14")] == [
-        "2026-10-14  4.3521  RW -  MOM -  DRIFT -"]
+        "2026-10-14  4.3521  RW -  MOM -  DRIFT -  WKDAY -"]
 
 
 def test_ahead_must_be_positive_and_not_with_moves(journal):

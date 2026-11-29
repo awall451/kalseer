@@ -41,8 +41,11 @@ negative C counts falls of at least |C|), smoothed (hits + 0.5) / (n + 1).
 --ahead K races the same models K prints out (the weekly/monthly settle
 print): each row scores the forecast made K days before it, MOM and DRIFT
 carrying their one-day step K times, and '# next' is dated K days ahead.
-WKDAY (a one-print model) and the drift bar are left out. Watchlist 11/26
-projected "DRIFT x4 ~3.472" and "MOM path ~5.565" by hand, with no record.
+The drift bar is left out. Watchlist 11/26 projected "DRIFT x4 ~3.472" and
+"MOM path ~5.565" by hand, with no record. The log-only WKDAY rides along
+K prints out, each step today's change scaled by that step's weekday (brief
+11/28: "both models put the Monday print below 3.50 ... the weekday-blind
+artifact", unscored).
 
 --by-margin (regular/diesel, with --moves) adds the same windows in thirds
 by the retail-wholesale margin each started at (its first print minus the
@@ -129,10 +132,11 @@ def forecasts(prices: dict, day: str, window: int, k: int = 1) -> dict:
             "DRIFT": last + k * sum(drift) / window if drift else None}
 
 
-def wkday(prices: dict, day: str) -> Decimal | None:
-    """Log-only WKDAY forecast for the day after `day`: today's change
-    scaled by the mean |change| on tomorrow's weekday over today's, from
-    changes ending on or before `day` (None short of WKDAY_MIN of each)."""
+def wkday(prices: dict, day: str, k: int = 1) -> Decimal | None:
+    """Log-only WKDAY forecast for the print k days after `day`: each step
+    is today's change scaled by the mean |change| on that step's weekday
+    over today's, from changes ending on or before `day` (None short of
+    WKDAY_MIN of today's or any step's weekday)."""
     last, mom = prices.get(day), _changes(prices, day, 1)
     if last is None or not mom:
         return None
@@ -143,10 +147,11 @@ def wkday(prices: dict, day: str) -> Decimal | None:
             seen.setdefault(date.fromisoformat(d).weekday(), []).append(
                 abs(ch[0]))
     today = date.fromisoformat(day).weekday()
-    a, b = seen.get(today, []), seen.get((today + 1) % 7, [])
-    if min(len(a), len(b)) < WKDAY_MIN or not sum(a):
+    days = [seen.get((today + i) % 7, []) for i in range(k + 1)]
+    if min(len(a) for a in days) < WKDAY_MIN or not sum(days[0]):
         return None
-    return last + mom[0] * (sum(b) / len(b)) / (sum(a) / len(a))
+    base = sum(days[0]) / len(days[0])
+    return last + sum(mom[0] * (sum(b) / len(b)) / base for b in days[1:])
 
 
 def _bar(prices: dict, day: str, window: int) -> str | None:
@@ -350,15 +355,13 @@ def main(argv: list[str]):
     lines, wk = [], []
     for day, actual in rows[1:]:
         fc = forecasts(prices, _back(day, ahead), window, ahead)
-        # WKDAY is a one-print model; --ahead K races only RW / MOM / DRIFT
-        w = wkday(prices, _back(day, 1)) if ahead == 1 else None
+        w = wkday(prices, _back(day, ahead), ahead)
         parts = [day, f"{actual}"]
         for m in MODELS:
             parts.append(f"{m} -" if fc[m] is None else
                          f"{m} {fc[m]:.4f} {(actual - fc[m]) * CENT:+.2f}")
-        if ahead == 1:
-            parts.append("WKDAY -" if w is None else
-                         f"WKDAY {w:.4f} {(actual - w) * CENT:+.2f}")
+        parts.append("WKDAY -" if w is None else
+                     f"WKDAY {w:.4f} {(actual - w) * CENT:+.2f}")
         lines.append("  ".join(parts))
         if w is not None and fc["MOM"] is not None:
             wk.append((abs(actual - w) * CENT, abs(actual - fc["MOM"]) * CENT,
@@ -385,12 +388,13 @@ def main(argv: list[str]):
     if ahead > 1:
         print(f"# next {_back(last, -ahead)} ({ahead} prints ahead of "
               f"{last}): " + "  ".join(nxt))
-        return
-    bar = _bar(prices, last, window)
-    print(f"# next {_back(last, -1)}: " + "  ".join(nxt)
-          + (f" | {bar}" if bar else ""))
-    w = wkday(prices, last)
-    text = f"# log-only WKDAY (not in the race): n={len(wk)}"
+    else:
+        bar = _bar(prices, last, window)
+        print(f"# next {_back(last, -1)}: " + "  ".join(nxt)
+              + (f" | {bar}" if bar else ""))
+    w = wkday(prices, last, ahead)
+    text = ("# log-only WKDAY (not in the race"
+            + (f", ahead {ahead}" if ahead > 1 else "") + f"): n={len(wk)}")
     if wk:
         text += (f" WKDAY MAE {sum(a for a, _, _ in wk) / len(wk):.3f}c vs "
                  f"MOM MAE {sum(b for _, b, _ in wk) / len(wk):.3f}c on the "
@@ -400,7 +404,7 @@ def main(argv: list[str]):
     else:
         text += f" (each weekday needs {WKDAY_MIN} observed changes)"
     if w is not None:
-        text += f"; next {_back(last, -1)} WKDAY {w:.4f}"
+        text += f"; next {_back(last, -ahead)} WKDAY {w:.4f}"
     print(text)
     if wk:
         print(wkday_split(wk))
