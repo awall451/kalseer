@@ -72,7 +72,10 @@ approval-blocked (proven live 9/27).
      `--ahead K` races RW / MOM / DRIFT K prints out (K = prints until a
      weekly/monthly settle) and prints each model's K-print path on
      `# next`; quote it and its `# n=` record instead of "DRIFT xK" or
-     "MOM path" arithmetic by hand.
+     "MOM path" arithmetic by hand. Its `# log-only WKDAY` line carries
+     WKDAY K prints out (each step scaled by that step's weekday) and races
+     it against MOM; quote that before calling a K-print model path a
+     "weekday-blind artifact".
      `--moves K --by-margin` (regular/diesel) adds the same windows in
      thirds by the retail-wholesale margin each started at, plus the
      windows that started at or above today's margin; quote that line
