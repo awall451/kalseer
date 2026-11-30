@@ -213,6 +213,8 @@ def print_moves(grade: str, prices: dict, k: int, since: str | None,
     for name, ws in (("rises", by[::-1][:3]), ("falls", by[:3])):
         print(f"# {name}: " + "  ".join(f"{c * CENT:+.2f}c {a}->{b}"
                                         for a, b, c in ws))
+    if start is not None:
+        print_walk(prices, k, got, start)
     if need is not None:
         hit = _hits(ch, need)
         print(f"# need {need * CENT:+.2f}c: {hit} of {len(ch)} windows "
@@ -271,6 +273,43 @@ def start_margins(prices: dict, grade: str) -> dict[str, Decimal]:
             out[day] = (price - Decimal(str(got[2]))).quantize(
                 Decimal("0.0001"))
     return out
+
+
+# the ratio rule needs this many earlier same-direction ratios to project
+WALK_MIN = 3
+
+
+def print_walk(prices: dict, k: int, got: list, start: int):
+    """Walk the `start` windows oldest first, projecting each off the
+    median of the earlier same-direction ratios only, and score it against
+    MOM (k x the start day's change) and RW (brief 11/29 froze diesel MINE
+    off "the Sun->Mon ratio median" with no record behind it)."""
+    seen = {"falls": [], "rises": []}
+    errs = {"RATIO": [], "MOM": [], "RW": []}
+    wins = [0, 0, 0]  # RATIO closer, MOM closer, tie
+    for a, _, c in got:
+        own = _changes(prices, a, 1)
+        if not own or not own[0]:
+            continue
+        side = "falls" if own[0] < 0 else "rises"
+        if len(seen[side]) >= WALK_MIN:
+            got_err = {"RATIO": c - own[0] * _quantile(seen[side], 0.5),
+                       "MOM": c - k * own[0], "RW": c}
+            for name, e in got_err.items():
+                errs[name].append(abs(e))
+            r, m = abs(got_err["RATIO"]), abs(got_err["MOM"])
+            wins[0 if r < m else 1 if m < r else 2] += 1
+        seen[side].append(c / own[0])
+    n = len(errs["RATIO"])
+    text = (f"# walk-forward {DAYS[start]} ratio rule (each window projected "
+            f"off the earlier same-direction {DAYS[start]} ratios, >= {WALK_MIN} "
+            f"before it): n={n}")
+    if n:
+        text += "  MAE " + " ".join(
+            f"{name} {sum(es) / n * CENT:.2f}c" for name, es in errs.items())
+        text += (f"; RATIO closer than MOM {wins[0]}-{wins[1]} "
+                 f"(ties {wins[2]})")
+    print(text)
 
 
 def _hits(ch: list[Decimal], need: Decimal) -> int:
