@@ -87,6 +87,10 @@ approval-blocked (proven live 9/27).
      on DAY, lists each with the start day's own change and the ratio, and
      scales today's move by that ratio range when today is DAY; quote it
      instead of listing past weekends' falls from the journal by hand.
+     Its `# projected print` line gives that range as print levels, and
+     `--moves K --start DAY --strike P` counts how many of the ratios land
+     at or above strike P; quote both instead of converting ratios to
+     prints or strike odds by hand.
      The pipeline's `fuelfreeze` step freezes every open KXAAAGASD/W/M and
      KXDIESELD/W strike's bid/ask plus RW / MOM / DRIFT P(print > strike)
      (k-print normal) into `$DATA/aaa/fuel-freeze.jsonl`, and its log lines

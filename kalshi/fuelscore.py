@@ -60,7 +60,11 @@ falls on DAY, lists each (newest first) with the start day's own one-print
 change and the window's ratio to it, and scales today's change by the
 ratio range when today is DAY. Brief 11/28: "the Sunday+Monday gas fall
 after each Saturday ... 0 of 9 reached the -3.05c needed" and "Sunday+
-Monday has run 1.4-2.0x the Saturday move", both counted by hand.
+Monday has run 1.4-2.0x the Saturday move", both counted by hand. The
+'# projected print' line turns that projection into print levels, and
+--strike P (a price, with --start) counts how many of those ratios land at
+or above P, smoothed. Brief 11/29 read "Monday at 3.5075-3.5129" and
+"roughly 7/9" for the 3.51 strike off the ratios by hand.
 """
 
 import json
@@ -194,7 +198,8 @@ def _quantile(xs: list[Decimal], q: float) -> Decimal:
 
 
 def print_moves(grade: str, prices: dict, k: int, since: str | None,
-                need: Decimal | None, start: int | None = None):
+                need: Decimal | None, start: int | None = None,
+                strike: Decimal | None = None):
     got = moves(prices, k, since, start)
     on = f" from {DAYS[start]} prints" if start is not None else ""
     if not got:
@@ -218,10 +223,11 @@ def print_moves(grade: str, prices: dict, k: int, since: str | None,
         print(f"# need {need * CENT:+.2f}c: {hit} of {len(ch)} windows "
               f"reached it (smoothed {(hit + 0.5) / (len(ch) + 1):.2f})")
     if start is not None:
-        print_start(prices, k, got, start)
+        print_start(prices, k, got, start, strike)
 
 
-def print_start(prices: dict, k: int, got: list, start: int):
+def print_start(prices: dict, k: int, got: list, start: int,
+                strike: Decimal | None = None):
     """Each window from a `start` weekday against the start day's own
     change, and today's change scaled by the ratio range when today is
     that weekday (brief 11/28: "Sunday+Monday has run 1.4-2.0x the
@@ -256,6 +262,29 @@ def print_start(prices: dict, k: int, got: list, start: int):
         text += (f"; today {last} ({DAYS[start]}) moved {m:+.2f}c -> next "
                  f"{k} prints {m * lo:+.2f}c..{m * hi:+.2f}c (median "
                  f"{m * mid:+.2f}c, from the {side})")
+    print(text)
+    if side in spans and date.fromisoformat(last).weekday() == start:
+        print_levels(prices[last], own[0], last, k, ratios[side], side,
+                     strike)
+
+
+def print_levels(price: Decimal, own: Decimal, last: str, k: int,
+                 rs: list[Decimal], side: str, strike: Decimal | None):
+    """The ratio projection as print levels, and with `strike` how many of
+    the same-direction ratios land at or above it (brief 11/29: "puts
+    Monday at 3.5075-3.5129 ... the daily 3.5100 YES at 0.64 against
+    roughly 7/9", by hand)."""
+    q = Decimal("0.0001")
+    levels = sorted((price + own * r).quantize(q) for r in rs)
+    mid = (price + own * _quantile(rs, 0.5)).quantize(q)
+    day = (date.fromisoformat(last) + timedelta(days=k)).isoformat()
+    text = (f"# projected print {day} ({k} prints after {last} {price}): "
+            f"{levels[0]}..{levels[-1]} (median {mid}, from the {side})")
+    if strike is not None:
+        hit = sum(lv >= strike for lv in levels)
+        text += (f"; at or above {strike.quantize(q)}: {hit} of "
+                 f"{len(levels)} (smoothed "
+                 f"{(hit + 0.5) / (len(levels) + 1):.2f})")
     print(text)
 
 
@@ -339,7 +368,7 @@ def main(argv: list[str]):
     if not argv or argv[0] not in GRADES:
         sys.exit(__doc__)
     grade, window, days, ahead, opts = argv[0], 5, 10, 1, argv[1:]
-    k = since = need = start = None
+    k = since = need = start = strike = None
     use_settled = "--settled" in opts
     by_margin = "--by-margin" in opts
     opts = [o for o in opts if o not in ("--settled", "--by-margin")]
@@ -351,7 +380,7 @@ def main(argv: list[str]):
                  f"(only {', '.join(SETTLED)})")
     while opts:
         if (opts[0] in ("--window", "--days", "--moves", "--since", "--need",
-                        "--ahead", "--start")
+                        "--ahead", "--start", "--strike")
                 and len(opts) > 1):
             if opts[0] == "--window":
                 window = int(opts[1])
@@ -366,6 +395,8 @@ def main(argv: list[str]):
                 if opts[1][:3].lower() not in names:
                     sys.exit(f"--start: a weekday ({', '.join(DAYS)})")
                 start = names.index(opts[1][:3].lower())
+            elif opts[0] == "--strike":
+                strike = Decimal(opts[1].lstrip("$"))
             elif opts[0] == "--since":
                 since = date.fromisoformat(opts[1]).isoformat()
             else:
@@ -381,6 +412,8 @@ def main(argv: list[str]):
         sys.exit("--ahead: not with --moves")
     if start is not None and k is None:
         sys.exit("--start: only with --moves K")
+    if strike is not None and start is None:
+        sys.exit("--strike: only with --moves K --start DAY")
     rows = series(grade)
     note = None
     if use_settled:
@@ -401,7 +434,7 @@ def main(argv: list[str]):
     if k is not None:
         if note:
             print(note)
-        print_moves(grade, prices, k, since, need, start)
+        print_moves(grade, prices, k, since, need, start, strike)
         if by_margin:
             print_by_margin(grade, prices, k, since, need)
         return
