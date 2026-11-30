@@ -69,6 +69,10 @@ approval-blocked (proven live 9/27).
      (min / p10 / median / p90 / max, top rises and falls) and how many
      windows moved at least C cents (negative C: fell at least C); use it
      instead of counting k-day windows by hand before a weekly trade.
+     With `--start DAY` its `# walk-forward` line scores the ratio
+     rule (each past window projected off only the earlier same-direction
+     ratios) against MOM and RW; quote it before freezing MINE or a test
+     side off a start-day ratio median.
      `--ahead K` races RW / MOM / DRIFT K prints out (K = prints until a
      weekly/monthly settle) and prints each model's K-print path on
      `# next`; quote it and its `# n=` record instead of "DRIFT xK" or
