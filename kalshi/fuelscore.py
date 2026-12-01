@@ -316,6 +316,11 @@ def print_walk(prices: dict, k: int, got: list, start: int):
     seen = {"falls": [], "rises": []}
     errs = {"RATIO": [], "MOM": [], "RW": []}
     wins = [0, 0, 0]  # RATIO closer, MOM closer, tie
+    # the same windows with WKDAY too (brief 11/30 weighed "Mon-ratio
+    # walk-forward 2-3 vs MOM" against "Tue WKDAY 5-1", two records on
+    # different windows)
+    three = {"RATIO": [], "WKDAY": [], "MOM": []}
+    best = {"RATIO": 0, "WKDAY": 0, "MOM": 0, "tie": 0}
     for a, _, c in got:
         own = _changes(prices, a, 1)
         if not own or not own[0]:
@@ -328,6 +333,13 @@ def print_walk(prices: dict, k: int, got: list, start: int):
                 errs[name].append(abs(e))
             r, m = abs(got_err["RATIO"]), abs(got_err["MOM"])
             wins[0 if r < m else 1 if m < r else 2] += 1
+            w = wkday(prices, a, k)
+            if w is not None:
+                e3 = {"RATIO": r, "WKDAY": abs(c - (w - prices[a])), "MOM": m}
+                for name, e in e3.items():
+                    three[name].append(e)
+                low = [n for n, e in e3.items() if e == min(e3.values())]
+                best[low[0] if len(low) == 1 else "tie"] += 1
         seen[side].append(c / own[0])
     n = len(errs["RATIO"])
     text = (f"# walk-forward {DAYS[start]} ratio rule (each window projected "
@@ -338,6 +350,16 @@ def print_walk(prices: dict, k: int, got: list, start: int):
             f"{name} {sum(es) / n * CENT:.2f}c" for name, es in errs.items())
         text += (f"; RATIO closer than MOM {wins[0]}-{wins[1]} "
                  f"(ties {wins[2]})")
+    print(text)
+    n3 = len(three["RATIO"])
+    text = (f"# three-way {DAYS[start]} race (RATIO / WKDAY / MOM on the same "
+            f"walk-forward windows, WKDAY off prints up to the start day): "
+            f"n={n3}")
+    if n3:
+        text += "  MAE " + " ".join(
+            f"{name} {sum(es) / n3 * CENT:.2f}c" for name, es in three.items())
+        text += (f"; closest RATIO-WKDAY-MOM {best['RATIO']}-{best['WKDAY']}-"
+                 f"{best['MOM']} (ties {best['tie']})")
     print(text)
 
 

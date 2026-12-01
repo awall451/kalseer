@@ -72,7 +72,9 @@ approval-blocked (proven live 9/27).
      With `--start DAY` its `# walk-forward` line scores the ratio
      rule (each past window projected off only the earlier same-direction
      ratios) against MOM and RW; quote it before freezing MINE or a test
-     side off a start-day ratio median.
+     side off a start-day ratio median. When choosing between the ratio
+     rule and WKDAY for MINE, quote the `# three-way DAY race` line (RATIO /
+     WKDAY / MOM on the same windows), not two records kept on different ones.
      `--ahead K` races RW / MOM / DRIFT K prints out (K = prints until a
      weekly/monthly settle) and prints each model's K-print path on
      `# next`; quote it and its `# n=` record instead of "DRIFT xK" or
