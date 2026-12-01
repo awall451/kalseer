@@ -252,6 +252,9 @@ run_step speak-wiki speak_step --wiki
 # Second chance for the Hormuz first prints, minutes after the morning
 # archive; it makes no query unless that one skipped on arcgis errors (10/31).
 run_step portwatch-late python3 kalshi/portwatch.py archive --late
+# Second read of fuel boards the morning freeze caught empty (11/30: the
+# diesel daily froze as '<5.6600'); no-op when every binding board is priced.
+run_step fuelfreeze-late python3 kalshi/fuelfreeze.py freeze --late
 if [ "$DEPLOY" = "compose" ]; then
   run_step deploy docker compose up -d
 fi

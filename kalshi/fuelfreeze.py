@@ -7,6 +7,7 @@ scored days later. The models and the board are mechanical, so the pipeline
 freezes them after the AAA print, like rainfreeze.py / highfreeze.py.
 
   python3 kalshi/fuelfreeze.py freeze           # pipeline step: freeze today
+  python3 kalshi/fuelfreeze.py freeze --late    # re-read empty binding boards
   python3 kalshi/fuelfreeze.py score [--days N]  # vs Kalshi's settled results
 
 `freeze` appends one row per open event of KXAAAGASD/W/M and KXDIESELD/W to
@@ -22,11 +23,19 @@ divergence and never enters the BOARD Brier. Events the
 journal already settles (k <= 0) are skipped. Exit 1 only if no series
 answered at all.
 
+`freeze --late` (a pipeline step after the judgment step) re-reads only the
+events whose binding row has no on-ladder board centre (a book empty or
+one-sided at freeze: KXDIESELD-26NOV30 froze as '<5.6600', brief 11/30) and
+still sit on the same base print, and journals a row tagged "late" when the
+new board's centre is on the ladder. The models are unchanged (same base).
+
 `score` reads the FIRST row per event (binding) and prints newest first: the
 settled print (Kalshi's expiration_value), each leg's mean per-strike Brier,
 and a board-vs-model tally over divergent strikes, where whichever is
 closer to the outcome wins. The summary's n is every settled event; a leg
-scored on fewer (BOARD, when books were empty) shows its own (nK). Those
+scored on fewer (BOARD, when books were empty) shows its own (nK); a binding
+row without an on-ladder board gives way to its late row, tagged '(late
+board HH:MMZ)' on the event's line. Those
 means run over different strikes, so a paired line scores each model and
 BOARD on the same board-priced strikes (mK of them). Until Kalshi settles an
 event, it scores off the AAA journal's print for its date (the exact value
@@ -176,9 +185,20 @@ def _mid(s: dict) -> float | None:
     return float(bid + ask) / 2
 
 
-def freeze() -> tuple[list[str], list[str]]:
-    """Append today's freeze per open event. Returns (events, failed series)."""
+def _retry(event: str, base_day: str, binding: dict) -> bool:
+    """--late: re-read an event whose binding row is off the same base and
+    has no on-ladder board centre (an empty or one-sided book at freeze)."""
+    b = binding.get(event)
+    return (b is not None and b.get("base_date") == base_day
+            and centre(b)[0] != "")
+
+
+def freeze(late: bool = False) -> tuple[list[str], list[str]]:
+    """Append today's freeze per open event. Returns (events, failed series).
+    late: only events _retry picks, journaled (tagged late) when the
+    re-read board's centre is on the ladder."""
     now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    binding = {r["event"]: r for r in frozen()} if late else {}
     journals = {g: dict(fuelscore.series(g)) for g in set(SERIES.values())}
     hist = {g: history(g) for g in sorted(journals)}
     out, failed = [], []
@@ -200,7 +220,7 @@ def freeze() -> tuple[list[str], list[str]]:
             day = settle_day(event)
             k = (dt.date.fromisoformat(day)
                  - dt.date.fromisoformat(base_day)).days
-            if k <= 0:
+            if k <= 0 or late and not _retry(event, base_day, binding):
                 continue
             fit = model(prices, base_day, k)
             if series in WKDAY_SERIES and k == 1:
@@ -223,15 +243,20 @@ def freeze() -> tuple[list[str], list[str]]:
                 strikes.append({"ticker": m.get("ticker"), "floor": floor,
                                 "yes_bid": m.get("yes_bid_dollars"),
                                 "yes_ask": m.get("yes_ask_dollars"), "p": p})
-            out.append({"event": event, "series": series, "grade": grade,
-                        "date": day, "base_date": base_day,
-                        "base": f"{prices[base_day]:.4f}", "k": k,
-                        "window": WINDOW, "fetched_at": now,
-                        "centre": {n: None if c is None else f"{c:.4f}"
-                                   for n, c in fit["centre"].items()},
-                        "sd": None if fit["sd"] is None
-                        else round(fit["sd"] * 100, 4),
-                        "emp_n": len(changes), "strikes": strikes})
+            rec = {"event": event, "series": series, "grade": grade,
+                   "date": day, "base_date": base_day,
+                   "base": f"{prices[base_day]:.4f}", "k": k,
+                   "window": WINDOW, "fetched_at": now,
+                   "centre": {n: None if c is None else f"{c:.4f}"
+                              for n, c in fit["centre"].items()},
+                   "sd": None if fit["sd"] is None
+                   else round(fit["sd"] * 100, 4),
+                   "emp_n": len(changes), "strikes": strikes}
+            if late:
+                if centre(rec)[0] != "":
+                    continue
+                rec["late"] = True
+            out.append(rec)
     if out:
         JOURNAL.parent.mkdir(parents=True, exist_ok=True)
         with JOURNAL.open("a") as f:
@@ -326,11 +351,17 @@ def frozen_lines() -> list[str]:
 
 
 def frozen() -> list[dict]:
-    """First row per event, oldest settlement day first."""
+    """First row per event, oldest settlement day first. A binding row with
+    no on-ladder board centre gives way to the first late row off the same
+    base (`freeze --late`, journaled only when its centre is on-ladder)."""
     first = {}
     for line in frozen_lines():
         r = json.loads(line)
-        first.setdefault(r["event"], r)
+        b = first.setdefault(r["event"], r)
+        if (r.get("late") and not b.get("late")
+                and r.get("base_date") == b.get("base_date")
+                and centre(b)[0] != ""):
+            first[r["event"]] = r
     return sorted(first.values(), key=lambda r: (r["date"], r["event"]))
 
 
@@ -447,6 +478,9 @@ def score(days: int = 14):
             parts.append(f"WKDAY {sum(wkday) / len(wkday):.4f}")
         text, miss = centre_misses(r, actual)
         parts.append(text)
+        if r.get("late"):
+            # the binding freeze's book was empty; same base, later read
+            parts.append(f"(late board {r['fetched_at'][11:16]}Z)")
         side = outside(r)
         if side:
             parts.append(f"board {side} models")
@@ -518,10 +552,14 @@ def score(days: int = 14):
 
 def main(argv: list[str]):
     if argv[:1] == ["freeze"]:
-        events, failed = freeze()
+        late = argv[1:] == ["--late"]
+        if argv[1:] and not late:
+            sys.exit(__doc__)
+        events, failed = freeze(late=True) if late else freeze()
         rows = {json.loads(l)["event"]: json.loads(l)
                 for l in frozen_lines()[-len(events):]} if events else {}
-        print(f"fuelfreeze: {len(events)} events frozen"
+        print((f"fuelfreeze late: {len(events)} empty-board events re-read"
+               if late else f"fuelfreeze: {len(events)} events frozen")
               + (f" ({' '.join(events)})" if events else "")
               + (f"; failed: {' '.join(failed)}" if failed else ""))
         for e in events:
