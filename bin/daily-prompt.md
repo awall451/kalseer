@@ -113,7 +113,10 @@ approval-blocked (proven live 9/27).
      never a tally of the per-event lines by hand. A board centred above or
      below every mover (MOM/DRIFT/WKDAY) is tagged `board above models` /
      `board below models`; its record against the nearest mover is the
-     `# board outside models <SERIES>:` line, not a hand ledger
+     `# board outside models <SERIES>:` line, not a hand ledger. A freeze
+     that caught an empty book (`BOARD -` / `<f` / `>f`) is re-read after you
+     by the `fuelfreeze-late` step; score then tags it `(late board HH:MMZ)`,
+     so don't hand-score the board you read later
    - Weather → api.weather.gov station observations (e.g. KAUS) and forecasts;
      read the contract's exact station in `rules` first
    - Rotten Tomatoes thresholds → current score + review count + threshold math
